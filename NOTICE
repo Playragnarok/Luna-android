@@ -1,0 +1,14 @@
+NOTICE
+======
+
+Luna (Android client for AppleCast)
+Copyright (C) 2026 Luna contributors
+
+This project is derived from Moonlight for Android (https://github.com/moonlight-stream/moonlight-android)
+and Artemis / ClassicOldSong's fork (https://github.com/ClassicOldSong/moonlight-android).
+
+Original portions retained from Moonlight / Artemis (including MediaCodecDecoderRenderer,
+MediaCodecHelper, VideoStats, StreamView, GlPreferences, LimeLog, and TrafficStatsHelper)
+remain licensed under the GNU General Public License, Version 3 (GPL-3.0).
+
+See LICENSE.txt for the full text of the GNU General Public License v3.0.
