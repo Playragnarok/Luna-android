@@ -44,6 +44,7 @@ data class AppleCastSettings(
 
     // Audio
     val enableAudio: Boolean = true,
+    val useOpusAudio: Boolean = false,
 
     // Network & Discovery
     val autoConnect: Boolean = false,
@@ -119,6 +120,7 @@ class AppleCastSettingsStore(context: Context) {
             ),
             lowLatencyDecoder = prefs.getBoolean(KEY_LOW_LATENCY, true),
             enableAudio = prefs.getBoolean(KEY_ENABLE_AUDIO, true),
+            useOpusAudio = prefs.getBoolean(KEY_USE_OPUS_AUDIO, false),
             autoConnect = prefs.getBoolean(KEY_AUTO_CONNECT, false),
             enableMdns = prefs.getBoolean(KEY_ENABLE_MDNS, true),
             enableSubnetFallback = prefs.getBoolean(KEY_ENABLE_SUBNET, false),
@@ -148,6 +150,7 @@ class AppleCastSettingsStore(context: Context) {
             .putString(KEY_CODEC, settings.codec.name)
             .putBoolean(KEY_LOW_LATENCY, settings.lowLatencyDecoder)
             .putBoolean(KEY_ENABLE_AUDIO, settings.enableAudio)
+            .putBoolean(KEY_USE_OPUS_AUDIO, settings.useOpusAudio)
             .putBoolean(KEY_AUTO_CONNECT, settings.autoConnect)
             .putBoolean(KEY_ENABLE_MDNS, settings.enableMdns)
             .putBoolean(KEY_ENABLE_SUBNET, settings.enableSubnetFallback)
@@ -213,6 +216,14 @@ class AppleCastSettingsStore(context: Context) {
             .apply()
     }
 
+    fun clearRememberedHosts() {
+        prefs.edit()
+            .remove(KEY_LAST_HOST_ID)
+            .remove(KEY_LAST_HOST_ADDRESS)
+            .remove(KEY_RECENT_HOSTS)
+            .apply()
+    }
+
     fun updateScaleMode(mode: DisplayScaleMode) {
         prefs.edit().putString(KEY_SCALE_MODE, mode.name).apply()
     }
@@ -259,6 +270,7 @@ class AppleCastSettingsStore(context: Context) {
         private const val KEY_CODEC = "video_codec"
         private const val KEY_LOW_LATENCY = "low_latency_decoder"
         private const val KEY_ENABLE_AUDIO = "enable_audio"
+        private const val KEY_USE_OPUS_AUDIO = "use_opus_audio"
         private const val KEY_AUTO_CONNECT = "auto_connect"
         private const val KEY_ENABLE_MDNS = "enable_mdns"
         private const val KEY_ENABLE_SUBNET = "enable_subnet_fallback"

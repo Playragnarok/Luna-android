@@ -46,6 +46,7 @@ class SettingsActivity : AppCompatActivity() {
         val switchLowLatency: SwitchMaterial = findViewById(R.id.switchLowLatency)
 
         val switchAudio: SwitchMaterial = findViewById(R.id.switchAudio)
+        val switchUseOpusAudio: SwitchMaterial = findViewById(R.id.switchUseOpusAudio)
 
         val switchAutoConnect: SwitchMaterial = findViewById(R.id.switchAutoConnect)
         val switchMdns: SwitchMaterial = findViewById(R.id.switchMdns)
@@ -82,6 +83,7 @@ class SettingsActivity : AppCompatActivity() {
         switchKeepScreenOn.isChecked = settings.keepScreenOn
         switchLowLatency.isChecked = settings.lowLatencyDecoder
         switchAudio.isChecked = settings.enableAudio
+        switchUseOpusAudio.isChecked = settings.useOpusAudio
         switchAutoConnect.isChecked = settings.autoConnect
         switchMdns.isChecked = settings.enableMdns
         switchSubnetFallback.isChecked = settings.enableSubnetFallback
@@ -120,6 +122,7 @@ class SettingsActivity : AppCompatActivity() {
                 codec = VideoCodecOption.values()[spinnerCodec.selectedItemPosition],
                 lowLatencyDecoder = switchLowLatency.isChecked,
                 enableAudio = switchAudio.isChecked,
+                useOpusAudio = switchUseOpusAudio.isChecked,
                 autoConnect = switchAutoConnect.isChecked,
                 enableMdns = switchMdns.isChecked,
                 enableSubnetFallback = switchSubnetFallback.isChecked,

@@ -5,7 +5,11 @@
 
     <!-- Main Screen -->
     <string name="action_refresh">สแกนใหม่</string>
+    <string name="action_reset_scan">รีเซ็ตค่าจำ IP</string>
     <string name="action_add_host">เพิ่มเครื่อง</string>
+    <string name="reset_scan_done">ล้างค่าจำ IP และแคชการสแกนแล้ว</string>
+    <string name="route_picker_title">เลือก Route ที่ต้องการเชื่อมต่อ</string>
+    <string name="route_picker_recommended">แนะนำ</string>
     <string name="action_settings">ตั้งค่า</string>
     <string name="empty_hosts_title">ยังไม่พบเครื่อง AppleCast Diana</string>
     <string name="empty_hosts_subtitle">เปิด AppleCast บน Mac ในวง Wi-Fi / LAN หรือ Tailscale / NetBird แล้วกดสแกนใหม่ หรือเพิ่ม IP ด้วยตนเอง</string>
@@ -60,7 +64,8 @@
     <string name="label_low_latency">Low-Latency Decoder</string>
 
     <string name="section_audio">เสียง</string>
-    <string name="label_enable_audio">เปิดเสียง (PCM 48kHz Stereo)</string>
+    <string name="label_enable_audio">เปิดเสียง (PCM 48kHz Stereo + 4+2 RS-FEC)</string>
+    <string name="label_use_opus_audio">ใช้ Opus 160 kbps (ประหยัดแบนด์วิดท์ VPN - ทดลอง)</string>
 
     <string name="section_network">เครือข่าย &amp; Discovery</string>
     <string name="label_auto_connect">Auto-Connect เครื่องล่าสุด/เร็วที่สุด</string>

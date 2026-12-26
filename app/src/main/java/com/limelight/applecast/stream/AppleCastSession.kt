@@ -38,6 +38,7 @@ class AppleCastSession(
     private val bitrateMbps: Int,
     private val codecName: String,
     private val audioEnabled: Boolean,
+    private val useOpusAudio: Boolean = false,
     private val isVpnRoute: Boolean = false,
     private val decoder: MediaCodecDecoderRenderer,
     private val callback: Callback
@@ -93,11 +94,14 @@ class AppleCastSession(
     private val queueDropped = AtomicLong(0L)
     private val rxBytesTotal = AtomicLong(0L)
     private val rttMs = AtomicLong(-1L)
+    private val lastHostActivityMs = AtomicLong(0L)
 
     @Volatile private var actualRcvBufKb = 0
     @Volatile private var fecActive = false
     @Volatile private var negotiatedFecPercent = 0
     @Volatile private var negotiatedEngine = ""
+    @Volatile private var negotiatedAudioCodec = "pcm"
+    @Volatile private var negotiatedAudioFec = false
     @Volatile private var lastLossPct = 0.0
 
     private val keepaliveSentAt = ConcurrentHashMap<Long, Long>()
@@ -194,9 +198,13 @@ class AppleCastSession(
                         hostAddress = addr,
                         audioPort = audioPort,
                         initialMuted = false,
-                        onRxBytes = { rxBytesTotal.addAndGet(it.toLong()) }
+                        onRxBytes = { bytes ->
+                            rxBytesTotal.addAndGet(bytes.toLong())
+                            lastHostActivityMs.set(SystemClock.elapsedRealtime())
+                        }
                     ).also { it.start() }
                 }
+                lastHostActivityMs.set(SystemClock.elapsedRealtime())
             } catch (e: Exception) {
                 LimeLog.severe("AppleCastSession failed to start: ${e.message}")
                 if (running.get()) {
@@ -324,6 +332,11 @@ class AppleCastSession(
 
         // HELLO retry + ~1s KEEPALIVE + ~1s LOSS_STATS + metrics publisher thread
         keepaliveThread = Thread({
+            val preferredAudioCodec = if (audioEnabled && useOpusAudio && AppleCastAudioPlayer.isOpusDecoderAvailable()) {
+                "opus"
+            } else {
+                "pcm"
+            }
             val helloBytes = AppleCastProtocol.buildHelloJson(
                 sessionId = sessionId,
                 width = width,
@@ -333,7 +346,9 @@ class AppleCastSession(
                 codec = codecName,
                 audio = audioEnabled,
                 fec = true,
-                fecPercent = AppleCastProtocol.DEFAULT_FEC_PERCENT
+                fecPercent = AppleCastProtocol.DEFAULT_FEC_PERCENT,
+                audioFec = audioEnabled,
+                audioCodec = preferredAudioCodec
             ).toByteArray(Charsets.UTF_8)
 
             var attempt = 0
@@ -375,6 +390,14 @@ class AppleCastSession(
 
                 val elapsedMs = nowMono - lastMetricMs
                 if (elapsedMs >= LOSS_STATS_INTERVAL_MS) {
+                    // Exit stream immediately when host stops responding (no video/audio/PONG/ACK for >5s)
+                    val lastAct = lastHostActivityMs.get()
+                    if (lastAct > 0L && nowMono - lastAct > HOST_TIMEOUT_MS) {
+                        LimeLog.warning("Host timed out (no packets/PONG for >${HOST_TIMEOUT_MS}ms); disconnecting")
+                        stop(sendBye = false)
+                        break
+                    }
+
                     val curBytes = rxBytesTotal.get()
                     val deltaBytes = (curBytes - lastBytes).coerceAtLeast(0L)
                     lastBytes = curBytes
@@ -436,6 +459,7 @@ class AppleCastSession(
         val cmd = json.optString("cmd").ifEmpty { json.optString("type") }
         when (cmd.uppercase()) {
             "HELLO_ACK" -> {
+                lastHostActivityMs.set(SystemClock.elapsedRealtime())
                 if (helloAckReceived.compareAndSet(false, true)) {
                     val ackW = json.optInt("width", width).takeIf { it > 0 } ?: width
                     val ackH = json.optInt("height", height).takeIf { it > 0 } ?: height
@@ -444,18 +468,23 @@ class AppleCastSession(
                     val ackFec = json.optBoolean("fec", false)
                     val ackFecPct = if (ackFec) json.optInt("fecPercent", AppleCastProtocol.DEFAULT_FEC_PERCENT) else 0
                     val ackEngine = json.optString("engine", "")
+                    val ackAudioFec = json.optBoolean("audioFec", false)
+                    val ackAudioCodec = json.optString("audioCodec", "pcm").ifEmpty { "pcm" }
 
                     fecActive = ackFec
                     negotiatedFecPercent = ackFecPct
                     negotiatedEngine = ackEngine
+                    negotiatedAudioFec = ackAudioFec
+                    negotiatedAudioCodec = ackAudioCodec
                     assembler.fecEnabled = ackFec
-                    LimeLog.info("HELLO_ACK: ${ackW}x${ackH}@${ackFps} $ackCodec fec=$ackFec(${ackFecPct}%) engine=$ackEngine")
+                    LimeLog.info("HELLO_ACK: ${ackW}x${ackH}@${ackFps} $ackCodec fec=$ackFec(${ackFecPct}%) audio=$ackAudioCodec audioFec=$ackAudioFec engine=$ackEngine")
 
                     callback.onHelloAck(ackW, ackH, ackFps, ackCodec)
                     callback.onStateChanged(State.STREAMING)
                 }
             }
             "PONG" -> {
+                lastHostActivityMs.set(SystemClock.elapsedRealtime())
                 val t = json.optLong("t", -1L)
                 val sentMono = if (t > 0) keepaliveSentAt.remove(t) else null
                 if (sentMono != null) {
@@ -508,6 +537,7 @@ class AppleCastSession(
 
                     val len = pkt.length
                     rxBytesTotal.addAndGet(len.toLong())
+                    lastHostActivityMs.set(SystemClock.elapsedRealtime())
 
                     val header = AppleCastProtocol.parseVideoHeader(buf, len) ?: continue
                     if (!gotFirstPacket) {
@@ -594,6 +624,7 @@ class AppleCastSession(
     companion object {
         private const val VIDEO_RCVBUF_BYTES = 4 * 1024 * 1024 // >= 2 MB required (kernel clamps to rmem_max)
         private const val KEEPALIVE_INTERVAL_MS = 1000L        // Host timeout = 5.0s
+        private const val HOST_TIMEOUT_MS = 5000L              // Client disconnects immediately after 5.0s silence
         private const val LOSS_STATS_INTERVAL_MS = 1000L       // Host adaptive FEC update
         private const val IDR_MIN_INTERVAL_LAN_MS = 800L       // Spec: >= 800ms LAN
         private const val IDR_MIN_INTERVAL_VPN_MS = 1500L      // Spec: >= 1500ms VPN/WAN

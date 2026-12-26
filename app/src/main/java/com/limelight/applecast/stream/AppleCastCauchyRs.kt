@@ -246,17 +246,40 @@ object AppleCastCauchyRs {
     private fun xorMulInto(dst: ByteArray, src: ByteArray, len: Int, coeff: Int) {
         if (coeff == 0 || len <= 0) return
         if (coeff == 1) {
-            for (i in 0 until len) {
+            var i = 0
+            while (i + 3 < len) {
                 dst[i] = (dst[i].toInt() xor src[i].toInt()).toByte()
+                dst[i + 1] = (dst[i + 1].toInt() xor src[i + 1].toInt()).toByte()
+                dst[i + 2] = (dst[i + 2].toInt() xor src[i + 2].toInt()).toByte()
+                dst[i + 3] = (dst[i + 3].toInt() xor src[i + 3].toInt()).toByte()
+                i += 4
+            }
+            while (i < len) {
+                dst[i] = (dst[i].toInt() xor src[i].toInt()).toByte()
+                i++
             }
             return
         }
+        val tbl = mulTable
         val rowOffset = (coeff and 0xFF) shl 8
-        for (i in 0 until len) {
+        var i = 0
+        while (i + 3 < len) {
+            val s0 = src[i].toInt() and 0xFF
+            val s1 = src[i + 1].toInt() and 0xFF
+            val s2 = src[i + 2].toInt() and 0xFF
+            val s3 = src[i + 3].toInt() and 0xFF
+            if (s0 != 0) dst[i] = (dst[i].toInt() xor tbl[rowOffset or s0].toInt()).toByte()
+            if (s1 != 0) dst[i + 1] = (dst[i + 1].toInt() xor tbl[rowOffset or s1].toInt()).toByte()
+            if (s2 != 0) dst[i + 2] = (dst[i + 2].toInt() xor tbl[rowOffset or s2].toInt()).toByte()
+            if (s3 != 0) dst[i + 3] = (dst[i + 3].toInt() xor tbl[rowOffset or s3].toInt()).toByte()
+            i += 4
+        }
+        while (i < len) {
             val s = src[i].toInt() and 0xFF
             if (s != 0) {
-                dst[i] = (dst[i].toInt() xor (mulTable[rowOffset or s].toInt() and 0xFF)).toByte()
+                dst[i] = (dst[i].toInt() xor tbl[rowOffset or s].toInt()).toByte()
             }
+            i++
         }
     }
 }

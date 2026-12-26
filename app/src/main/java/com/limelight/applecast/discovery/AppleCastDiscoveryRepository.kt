@@ -143,6 +143,25 @@ class AppleCastDiscoveryRepository(
         }
     }
 
+    /** Clears all cached discovered endpoints and re-scans from scratch using `settings`. */
+    fun resetCacheAndRefresh(settings: AppleCastSettings) {
+        activeSettings = settings
+        refreshJob?.cancel()
+        scope.launch {
+            stateMutex.withLock {
+                endpointsByKey.clear()
+                mdnsServiceToAddress.clear()
+                _hosts.value = emptyList()
+                _statusMessage.value = ""
+            }
+            if (settings.enableMdns) {
+                start(settings)
+            } else {
+                triggerRefresh(settings)
+            }
+        }
+    }
+
     private suspend fun runDiscoveryPass(settings: AppleCastSettings, includeSubnet: Boolean) {
         _isScanning.value = true
         val diagnostics = Collections.synchronizedList(mutableListOf<String>())
@@ -390,8 +409,11 @@ class AppleCastDiscoveryRepository(
 
     fun stop() {
         refreshJob?.cancel()
+        refreshJob = null
         periodicJob?.cancel()
+        periodicJob = null
         stopNsd()
+        _isScanning.value = false
     }
 
     private fun stopNsd() {

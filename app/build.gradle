@@ -46,7 +46,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix ".debug"
-            resValue "string", "app_label", "Luna (Debug)"
+            resValue "string", "app_label", "Luna"
             minifyEnabled false
             signingConfig signingConfigs.debug
         }

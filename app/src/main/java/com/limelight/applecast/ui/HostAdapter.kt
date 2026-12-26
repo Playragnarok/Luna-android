@@ -49,7 +49,8 @@ class HostAdapter(
             bg?.setColor(badgeColor)
 
             val altSuffix = if (host.alternateRouteCount > 0) {
-                " (+${host.alternateRouteCount} route)"
+                val routeNames = host.endpoints.map { it.routeType.badgeLabel }.distinct().joinToString(", ")
+                " (+${host.alternateRouteCount} • $routeNames • แตะเลือก)"
             } else {
                 ""
             }

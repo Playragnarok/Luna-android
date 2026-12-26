@@ -906,6 +906,7 @@ class AppleCastStreamActivity : AppCompatActivity(), SurfaceHolder.Callback {
             bitrateMbps = settings.bitrateMbps,
             codecName = reqCodec,
             audioEnabled = audioEnabled,
+            useOpusAudio = settings.useOpusAudio,
             isVpnRoute = routeLabel.equals("VPN", ignoreCase = true),
             decoder = dec,
             callback = object : AppleCastSession.Callback {

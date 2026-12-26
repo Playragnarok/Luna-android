@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -22,6 +23,7 @@ import com.limelight.R
 import com.limelight.applecast.data.AppleCastSettings
 import com.limelight.applecast.data.AppleCastSettingsStore
 import com.limelight.applecast.discovery.AppleCastDiscoveryRepository
+import com.limelight.applecast.discovery.AppleCastEndpoint
 import com.limelight.applecast.discovery.AppleCastHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -66,7 +68,7 @@ class MainActivity : AppCompatActivity() {
         manualSection = findViewById(R.id.manualSection)
         manualListContainer = findViewById(R.id.manualListContainer)
 
-        hostAdapter = HostAdapter { host -> connectToHost(host) }
+        hostAdapter = HostAdapter { host -> onHostSelected(host) }
         rvHosts.layoutManager = LinearLayoutManager(this)
         rvHosts.adapter = hostAdapter
 
@@ -81,9 +83,25 @@ class MainActivity : AppCompatActivity() {
             showManualHostDialog(existingAddress = null)
         }
 
-        findViewById<ImageButton>(R.id.btnSettings).setOnClickListener {
+        findViewById<ImageButton>(R.id.btnSettings).setOnClickListener { anchor ->
             cancelAutoConnect()
-            startActivity(Intent(this, SettingsActivity::class.java))
+            val menu = PopupMenu(this, anchor)
+            menu.menu.add(0, MENU_OPEN_SETTINGS, 0, getString(R.string.action_settings))
+            menu.menu.add(0, MENU_RESET_CACHE, 1, getString(R.string.action_reset_scan))
+            menu.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    MENU_OPEN_SETTINGS -> {
+                        startActivity(Intent(this, SettingsActivity::class.java))
+                        true
+                    }
+                    MENU_RESET_CACHE -> {
+                        resetRememberedIpsAndRescan()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            menu.show()
         }
 
         findViewById<MaterialButton>(R.id.btnCancelAutoConnect).setOnClickListener {
@@ -269,6 +287,12 @@ class MainActivity : AppCompatActivity() {
             currentSettings.lastHostId.isNotBlank() && it.id == currentSettings.lastHostId && !it.activeClient
         } ?: hosts.firstOrNull { !it.activeClient } ?: hosts.first()
 
+        // Do not auto-connect silently when multiple routes (e.g., VPN + Wi-Fi) exist,
+        // so the user can pick which route to test or connect to.
+        if (preferred.endpoints.size > 1) {
+            return
+        }
+
         autoConnectTriggered = true
         autoConnectBanner.visibility = View.VISIBLE
         txtAutoConnect.text = getString(
@@ -294,29 +318,71 @@ class MainActivity : AppCompatActivity() {
         autoConnectBanner.visibility = View.GONE
     }
 
-    private fun connectToHost(host: AppleCastHost) {
+    private fun resetRememberedIpsAndRescan() {
         cancelAutoConnect()
-        settingsStore.recordLastConnected(host.id, host.address)
+        settingsStore.clearRememberedHosts()
+        currentSettings = settingsStore.load()
+        latestHostCount = 0
+        latestStatusMessage = ""
+        updateScanStatusText()
+        discoveryRepo.resetCacheAndRefresh(currentSettings)
+        Toast.makeText(this, R.string.reset_scan_done, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun onHostSelected(host: AppleCastHost) {
+        cancelAutoConnect()
+        if (host.endpoints.size <= 1) {
+            connectToEndpoint(host.id, host.name, host.bestEndpoint)
+            return
+        }
+
+        val items = host.endpoints.mapIndexed { idx, ep ->
+            val recTag = if (idx == 0) " (${getString(R.string.route_picker_recommended)})" else ""
+            val stateTag = if (ep.activeClient) " • ${getString(R.string.host_busy)}" else ""
+            "${ep.routeType.badgeLabel}  •  ${ep.address}  •  ${ep.rttMs} ms$recTag$stateTag"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("${host.name} — ${getString(R.string.route_picker_title)}")
+            .setItems(items) { _, which ->
+                val chosen = host.endpoints.getOrNull(which) ?: host.bestEndpoint
+                connectToEndpoint(host.id, host.name, chosen)
+            }
+            .setNegativeButton(R.string.btn_cancel, null)
+            .show()
+    }
+
+    private fun connectToHost(host: AppleCastHost) {
+        connectToEndpoint(host.id, host.name, host.bestEndpoint)
+    }
+
+    private fun connectToEndpoint(hostId: String, hostName: String, ep: AppleCastEndpoint) {
+        cancelAutoConnect()
+        // Stop all background scanning immediately while connecting/streaming to avoid jitter
+        discoveryRepo.stop()
+        settingsStore.recordLastConnected(hostId, ep.address)
 
         val intent = Intent(this, AppleCastStreamActivity::class.java).apply {
-            putExtra(AppleCastStreamActivity.EXTRA_HOST_ID, host.id)
-            putExtra(AppleCastStreamActivity.EXTRA_HOST_NAME, host.name)
-            putExtra(AppleCastStreamActivity.EXTRA_HOST_IP, host.address)
-            putExtra(AppleCastStreamActivity.EXTRA_ROUTE_LABEL, host.routeType.badgeLabel)
-            putExtra(AppleCastStreamActivity.EXTRA_HOST_WIDTH, host.width)
-            putExtra(AppleCastStreamActivity.EXTRA_HOST_HEIGHT, host.height)
-            putExtra(AppleCastStreamActivity.EXTRA_HOST_FPS, host.fps)
-            putExtra(AppleCastStreamActivity.EXTRA_HOST_CODEC, host.codec)
-            putExtra(AppleCastStreamActivity.EXTRA_VIDEO_PORT, host.videoPort)
-            putExtra(AppleCastStreamActivity.EXTRA_AUDIO_PORT, host.audioPort)
-            putExtra(AppleCastStreamActivity.EXTRA_CONTROL_PORT, host.controlPort)
-            putExtra(AppleCastStreamActivity.EXTRA_HAS_AUDIO, host.hasAudio)
-            putExtra(AppleCastStreamActivity.EXTRA_INITIAL_RTT_MS, host.rttMs)
+            putExtra(AppleCastStreamActivity.EXTRA_HOST_ID, hostId)
+            putExtra(AppleCastStreamActivity.EXTRA_HOST_NAME, hostName)
+            putExtra(AppleCastStreamActivity.EXTRA_HOST_IP, ep.address)
+            putExtra(AppleCastStreamActivity.EXTRA_ROUTE_LABEL, ep.routeType.badgeLabel)
+            putExtra(AppleCastStreamActivity.EXTRA_HOST_WIDTH, ep.width)
+            putExtra(AppleCastStreamActivity.EXTRA_HOST_HEIGHT, ep.height)
+            putExtra(AppleCastStreamActivity.EXTRA_HOST_FPS, ep.fps)
+            putExtra(AppleCastStreamActivity.EXTRA_HOST_CODEC, ep.codec)
+            putExtra(AppleCastStreamActivity.EXTRA_VIDEO_PORT, ep.videoPort)
+            putExtra(AppleCastStreamActivity.EXTRA_AUDIO_PORT, ep.audioPort)
+            putExtra(AppleCastStreamActivity.EXTRA_CONTROL_PORT, ep.controlPort)
+            putExtra(AppleCastStreamActivity.EXTRA_HAS_AUDIO, ep.hasAudio)
+            putExtra(AppleCastStreamActivity.EXTRA_INITIAL_RTT_MS, ep.rttMs)
         }
         startActivity(intent)
     }
 
     companion object {
         const val EXTRA_SKIP_AUTO_CONNECT = "skip_auto_connect"
+        private const val MENU_OPEN_SETTINGS = 1
+        private const val MENU_RESET_CACHE = 2
     }
 }
